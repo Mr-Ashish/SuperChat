@@ -1,0 +1,13 @@
+{
+    "name": "Page Color Changer",
+    "description": "Changes the background color of the current page.",
+    "version": "1.0",
+    "manifest_version": 3,
+    "permissions": [
+        "activeTab",
+        "scripting"
+    ],
+    "action": {
+        "default_popup": "popup.html"
+    }
+}
