@@ -2,6 +2,64 @@
  * Type definitions for ThreadFlow extension
  */
 
+// ============================================================================
+// ThreadFlow Types (Thread-based conversation system)
+// ============================================================================
+
+// Thread types
+export type {
+  UUID,
+  PlatformType,
+  MessageRole,
+  Message,
+  Thread,
+  ThreadNode,
+  CreateThreadOptions,
+  UpdateThreadPayload,
+  ExportFormat,
+  ExportOptions,
+} from './thread';
+
+// Provider types
+export type {
+  AuthState,
+  ConversationMetadata,
+  SendMessageOptions,
+  SendMessageResult,
+  AIProvider,
+  ProviderSelectors,
+  ProviderConfig,
+} from './provider';
+
+export {
+  ProviderFeature,
+  ProviderErrorType,
+  ProviderError,
+} from './provider';
+
+// State types
+export type {
+  ThreadsState,
+  ThreadHierarchyIndex,
+  UIState,
+  ToastNotification,
+  SettingsState,
+  RootState,
+  ThunkAPI,
+} from './state';
+
+export {
+  ThreadsErrorType,
+  SidebarTab,
+  ToastType,
+  ThemeMode,
+  ShortcutAction,
+} from './state';
+
+// ============================================================================
+// Legacy Types (Existing copied text functionality)
+// ============================================================================
+
 // Source platform for copied text
 export type Platform = 'chatgpt' | 'gemini';
 

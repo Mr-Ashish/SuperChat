@@ -1,10 +1,12 @@
 /**
  * Content script for Gemini
  * Handles text selection and copying on gemini.google.com
+ * Now with ThreadFlow multi-threaded conversation support!
  */
 
 import { TextSelector } from '@content/shared/text-selector';
 import { logger } from '@utils/logger';
+import { ContentScript } from '../ContentScript';
 
 class GeminiTextSelector extends TextSelector {
   constructor() {
@@ -48,16 +50,33 @@ class GeminiTextSelector extends TextSelector {
 }
 
 // Initialize when DOM is ready
-function init() {
+async function init() {
   logger.info('Gemini content script loaded', { url: window.location.href });
 
   // Wait for page to be fully loaded
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => {
-      new GeminiTextSelector();
-    });
+    document.addEventListener('DOMContentLoaded', initializeAll);
   } else {
-    new GeminiTextSelector();
+    await initializeAll();
+  }
+}
+
+async function initializeAll() {
+  // DISABLED: Legacy text selector conflicts with new HighlightManager
+  // The new ThreadFlow HighlightManager provides better UX for sub-chat creation
+  // new GeminiTextSelector();
+
+  // Initialize ThreadFlow
+  try {
+    const threadFlow = new ContentScript({
+      debug: true, // Enable debug logging
+      autoOpenSidebar: false, // Don't auto-open
+    });
+
+    await threadFlow.initialize();
+    logger.info('ThreadFlow initialized for Gemini');
+  } catch (error) {
+    logger.error('Failed to initialize ThreadFlow', error);
   }
 }
 

@@ -1,10 +1,12 @@
 /**
  * Content script for ChatGPT
  * Handles text selection and copying on chat.openai.com and chatgpt.com
+ * Now with ThreadFlow multi-threaded conversation support!
  */
 
 import { TextSelector } from '@content/shared/text-selector';
 import { logger } from '@utils/logger';
+import { ContentScript } from '../ContentScript';
 
 class ChatGPTTextSelector extends TextSelector {
   constructor() {
@@ -37,16 +39,33 @@ class ChatGPTTextSelector extends TextSelector {
 }
 
 // Initialize when DOM is ready
-function init() {
+async function init() {
   logger.info('ChatGPT content script loaded', { url: window.location.href });
 
   // Wait for page to be fully loaded
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => {
-      new ChatGPTTextSelector();
-    });
+    document.addEventListener('DOMContentLoaded', initializeAll);
   } else {
-    new ChatGPTTextSelector();
+    await initializeAll();
+  }
+}
+
+async function initializeAll() {
+  // DISABLED: Legacy text selector conflicts with new HighlightManager
+  // The new ThreadFlow HighlightManager provides better UX for sub-chat creation
+  // new ChatGPTTextSelector();
+
+  // Initialize ThreadFlow
+  try {
+    const threadFlow = new ContentScript({
+      debug: true, // Enable debug logging
+      autoOpenSidebar: false, // Don't auto-open
+    });
+
+    await threadFlow.initialize();
+    logger.info('ThreadFlow initialized for ChatGPT');
+  } catch (error) {
+    logger.error('Failed to initialize ThreadFlow', error);
   }
 }
 
