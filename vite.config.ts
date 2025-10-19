@@ -27,6 +27,13 @@ export default defineConfig({
   build: {
     outDir: resolve(__dirname, 'dist'),
     emptyOutDir: true,
-    sourcemap: process.env.NODE_ENV === 'development' ? 'inline' : false,
+    sourcemap: true, // Always generate sourcemaps for debugging
+    minify: false, // Disable minification for easier debugging
+    rollupOptions: {
+      output: {
+        // Preserve module structure and readable code
+        manualChunks: undefined,
+      },
+    },
   },
 });

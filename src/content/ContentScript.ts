@@ -13,7 +13,8 @@ import { ProviderFactory } from '../providers/ProviderFactory';
 import { ThreadController } from '../core/ThreadController';
 import { HighlightManager, CreateSubchatEvent } from './HighlightManager';
 import { SidebarPanel } from '../ui/SidebarPanel';
-import { AIProvider, UUID, PlatformType } from '../types';
+import { ThreadView } from '../ui/ThreadView';
+import { AIProvider, UUID, PlatformType, Message } from '../types';
 
 /**
  * ContentScript initialization options
@@ -43,6 +44,9 @@ export class ContentScript {
 
   /** Sidebar panel */
   private sidebar: SidebarPanel | null = null;
+
+  /** Thread view for messages */
+  private threadView: ThreadView | null = null;
 
   /** Whether script is initialized */
   private isInitialized = false;
@@ -186,7 +190,20 @@ export class ContentScript {
       onThreadClick: this.handleThreadClick.bind(this),
       onToggle: this.handleSidebarToggle.bind(this),
       onCreateThread: this.handleCreateThread.bind(this),
+      onDeleteThread: this.handleDeleteThread.bind(this),
     });
+
+    // Initialize thread view
+    this.threadView = new ThreadView({
+      onBack: this.handleThreadViewBack.bind(this),
+      onSendMessage: this.handleSendMessage.bind(this),
+    });
+
+    // Add thread view to sidebar container
+    const sidebarContainer = this.sidebar.getElement();
+    if (sidebarContainer) {
+      sidebarContainer.appendChild(this.threadView.getElement());
+    }
 
     this.log('✓ Sidebar initialized');
   }
@@ -254,10 +271,99 @@ export class ContentScript {
   private handleThreadClick(threadId: UUID): void {
     this.log(`Thread clicked: ${threadId}`);
 
-    // TODO: Navigate to thread or open in split-view
     const thread = this.threadController?.getThread(threadId);
-    if (thread) {
-      this.log(`Thread: ${thread.title}`);
+    if (thread && this.threadView && this.sidebar) {
+      this.log(`Opening thread: ${thread.title}`);
+
+      // Show thread view
+      this.threadView.show(thread);
+
+      // Hide thread list
+      this.sidebar.hideThreadList();
+    }
+  }
+
+  /**
+   * Handle back button in thread view
+   */
+  private handleThreadViewBack(): void {
+    this.log('Back to thread list');
+
+    if (this.threadView && this.sidebar) {
+      // Hide thread view
+      this.threadView.hide();
+
+      // Show thread list
+      this.sidebar.showThreadList();
+    }
+  }
+
+  /**
+   * Handle send message in thread view
+   */
+  private async handleSendMessage(content: string): Promise<void> {
+    if (!this.provider || !this.threadController || !this.threadView) {
+      this.log('Cannot send message: missing dependencies', 'error');
+      throw new Error('Cannot send message');
+    }
+
+    this.log(`Sending message: ${content.substring(0, 50)}...`);
+
+    try {
+      // Get current thread from thread view
+      const threadElement = this.threadView.getElement();
+      const threadId = threadElement.dataset.threadId;
+
+      if (!threadId) {
+        throw new Error('No active thread');
+      }
+
+      const thread = this.threadController.getThread(threadId);
+      if (!thread) {
+        throw new Error('Thread not found');
+      }
+
+      // Add user message to thread
+      const userMessage: Message = {
+        id: crypto.randomUUID(),
+        role: 'user',
+        content,
+        timestamp: Date.now(),
+        metadata: {},
+      };
+
+      await this.threadController.addMessage(threadId, userMessage);
+      this.threadView.addMessage(userMessage);
+
+      // Send message via provider
+      const result = await this.provider.sendMessage({
+        threadId: threadId,
+        content,
+        onProgress: (chunk) => {
+          this.log(`Streaming: ${chunk.length} chars`);
+        },
+      });
+
+      // Add assistant response to thread
+      const assistantMessage: Message = {
+        id: result.messageId,
+        role: 'assistant',
+        content: result.content,
+        timestamp: Date.now(),
+        metadata: {
+          model: result.model,
+        },
+      };
+
+      await this.threadController.addMessage(threadId, assistantMessage);
+      this.threadView.addMessage(assistantMessage);
+
+      this.log('Message sent successfully');
+
+    } catch (error) {
+      this.log('Failed to send message', 'error');
+      console.error('[ContentScript] Send message error:', error);
+      throw error;
     }
   }
 
@@ -276,6 +382,42 @@ export class ContentScript {
 
     // TODO: Show create thread dialog
     this.showNotification('Create thread functionality coming soon!');
+  }
+
+  /**
+   * Handle delete thread
+   */
+  private async handleDeleteThread(threadId: UUID): Promise<void> {
+    if (!this.threadController) {
+      this.log('Cannot delete thread: missing thread controller', 'error');
+      return;
+    }
+
+    try {
+      this.log(`Deleting thread: ${threadId}`);
+
+      // Delete the thread
+      await this.threadController.deleteThread(threadId);
+
+      // Refresh sidebar
+      this.sidebar?.refresh();
+
+      // If the deleted thread was being viewed, hide the thread view
+      if (this.threadView) {
+        const threadViewElement = this.threadView.getElement();
+        if (threadViewElement.dataset.threadId === threadId) {
+          this.threadView.hide();
+          this.sidebar?.showThreadList();
+        }
+      }
+
+      this.showNotification('Thread deleted successfully');
+      this.log('Thread deleted successfully');
+
+    } catch (error) {
+      console.error('[ContentScript] Failed to delete thread:', error);
+      this.showNotification('Failed to delete thread', 'error');
+    }
   }
 
   /**

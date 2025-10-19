@@ -20,7 +20,9 @@ class Logger {
   }
 
   private shouldLog(): boolean {
-    return this.isDevelopment;
+    // Always log for now during development
+    // TODO: Change back to this.isDevelopment for production
+    return true;
   }
 
   debug(message: string, data?: unknown): void {

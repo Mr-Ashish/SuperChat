@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "ThreadFlow",
+  "name": "SuperChat",
   "version": "0.1.0",
-  "description": "Copy and organize text snippets from ChatGPT and Gemini conversations",
+  "description": "Enhance ChatGPT with notes, export, AI summarization & translation - all running locally in your browser",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -17,7 +17,7 @@
       "48": "icons/icon-48.png",
       "128": "icons/icon-128.png"
     },
-    "default_title": "ThreadFlow - View copied text"
+    "default_title": "SuperChat - Notes, Export & AI Tools"
   },
   "permissions": [
     "storage",
@@ -35,6 +35,16 @@
     "type": "module"
   },
   "content_scripts": [
+    {
+      "matches": [
+        "https://chat.openai.com/*",
+        "https://chatgpt.com/*"
+      ],
+      "js": [
+        "src/content/chatgpt/load-interceptor.js"
+      ],
+      "run_at": "document_start"
+    },
     {
       "matches": [
         "https://chat.openai.com/*",
@@ -65,7 +75,8 @@
     {
       "resources": [
         "icons/*",
-        "src/assets/*"
+        "src/assets/*",
+        "interceptor.js"
       ],
       "matches": [
         "https://chat.openai.com/*",

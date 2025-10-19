@@ -180,6 +180,76 @@ class ProviderFactory {
 
 ## ChatGPT Integration
 
+### Architecture Decision: Fetch Interception Approach
+
+**⚠️ IMPORTANT UPDATE (2025-10-18):** ThreadFlow now uses **fetch interception** instead of direct DOM manipulation or explicit API calls for message sending. This approach provides better reliability and user experience.
+
+#### Why Fetch Interception?
+
+After evaluating multiple approaches, fetch interception was chosen as the optimal solution:
+
+| Approach | Reliability | User Config | Cost | Maintenance |
+|----------|-------------|-------------|------|-------------|
+| **DOM Manipulation** | ❌ Low (UI changes break it) | ✅ None | ✅ Free | ❌ High (frequent updates) |
+| **Official OpenAI API** | ✅✅ Excellent | ❌ API key required | ❌ Paid | ✅ Low (stable) |
+| **Session Token Extraction** | ✅ Good | ✅ None | ✅ Free | ⚠️ Medium (token format changes) |
+| **Fetch Interception** | ✅✅ Excellent | ✅ None | ✅ Free | ✅ Low (APIs stable) |
+
+**Fetch interception wins because:**
+- ✅ Passive listening (doesn't modify ChatGPT's behavior)
+- ✅ Automatic token extraction (no user configuration)
+- ✅ More reliable than DOM selectors (APIs change less than UI)
+- ✅ Proven by successful extensions (Superpower ChatGPT)
+- ✅ Free (uses existing ChatGPT session)
+
+#### Implementation Overview
+
+```typescript
+// 1. Interceptor runs in MAIN world (document_start)
+//    Overrides window.fetch to clone responses
+//    Extracts accessToken from /api/auth/session
+//    Dispatches CustomEvent to ISOLATED world
+
+// 2. Content script (ISOLATED world) receives token
+//    Stores token in memory
+//    Uses token for API calls via /backend-api/conversation
+
+// 3. Message sending uses cloned token
+//    POST to /backend-api/conversation with Bearer auth
+//    Parse streaming SSE responses
+//    Display in ThreadFlow UI
+```
+
+**See detailed implementation guide:** [`FETCH_INTERCEPTION_GUIDE.md`](../FETCH_INTERCEPTION_GUIDE.md)
+
+#### Manifest Configuration
+
+```json
+{
+  "content_scripts": [
+    {
+      "matches": ["https://chat.openai.com/*", "https://chatgpt.com/*"],
+      "js": ["content/chatgpt/interceptor.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": ["https://chat.openai.com/*", "https://chatgpt.com/*"],
+      "js": ["content/chatgpt/content.js"],
+      "run_at": "document_start",
+      "world": "ISOLATED"
+    }
+  ]
+}
+```
+
+**Key Points:**
+- Two content scripts: MAIN world (intercepts fetch) + ISOLATED world (extension APIs)
+- `document_start` timing is critical - must run before ChatGPT loads
+- Communication via CustomEvent between worlds
+
+---
+
 ### ChatGPT Provider Implementation
 
 ```typescript

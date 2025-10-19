@@ -41,6 +41,9 @@ export interface SidebarEvents {
 
   /** Create new thread */
   onCreateThread: () => void;
+
+  /** Delete thread */
+  onDeleteThread?: (threadId: UUID) => void;
 }
 
 /**
@@ -490,6 +493,10 @@ export class SidebarPanel {
       item.classList.add('active');
     }
 
+    // Content container (for title + meta)
+    const content = document.createElement('div');
+    content.className = 'threadflow-thread-content';
+
     // Title
     const title = document.createElement('div');
     title.className = 'threadflow-thread-title';
@@ -502,16 +509,32 @@ export class SidebarPanel {
     const timeAgo = this.formatTimeAgo(thread.updatedAt);
     meta.textContent = `${messageCount} messages • ${timeAgo}`;
 
-    item.appendChild(title);
-    item.appendChild(meta);
+    content.appendChild(title);
+    content.appendChild(meta);
 
-    // Click handler
-    item.addEventListener('click', () => {
+    // Delete button
+    const deleteBtn = document.createElement('button');
+    deleteBtn.className = 'threadflow-thread-delete';
+    deleteBtn.innerHTML = '×'; // Unicode × symbol
+    deleteBtn.setAttribute('aria-label', `Delete thread: ${thread.title}`);
+    deleteBtn.setAttribute('title', 'Delete thread');
+
+    // Delete handler (prevent event bubbling)
+    deleteBtn.addEventListener('click', (e) => {
+      e.stopPropagation(); // Don't trigger thread click
+      this.handleDeleteThread(thread.id, thread.title);
+    });
+
+    // Click handler for content area
+    content.addEventListener('click', () => {
       this.setActiveThread(thread.id);
       if (this.events.onThreadClick) {
         this.events.onThreadClick(thread.id);
       }
     });
+
+    item.appendChild(content);
+    item.appendChild(deleteBtn);
 
     return item;
   }
@@ -539,11 +562,48 @@ export class SidebarPanel {
   }
 
   /**
+   * Handle delete thread
+   */
+  private handleDeleteThread(threadId: UUID, threadTitle: string): void {
+    // Confirm deletion
+    const confirmed = window.confirm(`Delete "${threadTitle}"?\n\nThis cannot be undone.`);
+
+    if (confirmed && this.events.onDeleteThread) {
+      this.events.onDeleteThread(threadId);
+    }
+  }
+
+  /**
    * Refresh thread list
    */
   refresh(): void {
     if (this.state.isOpen) {
       this.render();
+    }
+  }
+
+  /**
+   * Get sidebar container element
+   */
+  getElement(): HTMLElement | null {
+    return this.container;
+  }
+
+  /**
+   * Hide thread list (show thread view instead)
+   */
+  hideThreadList(): void {
+    if (this.threadList) {
+      this.threadList.style.display = 'none';
+    }
+  }
+
+  /**
+   * Show thread list (hide thread view)
+   */
+  showThreadList(): void {
+    if (this.threadList) {
+      this.threadList.style.display = 'block';
     }
   }
 

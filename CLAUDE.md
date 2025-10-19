@@ -1,26 +1,57 @@
-# ThreadFlow Chrome Extension - Project Guidelines
+# SuperChat Chrome Extension - Project Guidelines
 
 ## Project Overview
 
-**ThreadFlow** is a Chrome extension that enables multi-threaded conversations within ChatGPT and Gemini. Users can highlight text in AI responses to create focused sub-conversations while maintaining full context.
+**SuperChat** is a Chrome extension that enhances the ChatGPT experience with powerful productivity features. It focuses on helping users capture insights, export conversations, and leverage local AI for summarization and translation.
 
-### Key Features
-- Text highlighting to create context-aware sub-chats
-- Sidebar thread panel for managing multiple sub-conversations
-- Split-view mode for parallel conversation viewing
-- Thread promotion and unlimited nested threading
-- Auto-save with chrome.storage.local
-- Dual provider support (ChatGPT + Gemini)
-- Export to Markdown/JSON with hierarchy preservation
+### Core Features (Active Development)
+
+1. **Notes & Highlights** 📝
+   - Highlight text in ChatGPT conversations
+   - Attach notes to highlights
+   - Organize notes with tags and colors
+   - Search across all notes
+   - Export notes separately
+
+2. **Advanced Export** 📤
+   - Export conversations to multiple formats (Markdown, HTML, PDF, JSON, Plain Text)
+   - Beautiful formatting with syntax highlighting
+   - Batch export all conversations
+   - Auto-export scheduling
+   - Customizable templates
+
+3. **AI Summarization** 🤖
+   - Summarize long responses using TransformersJS (local, privacy-first)
+   - Extract key points from conversations
+   - Auto-generate conversation titles
+   - Conversation overview dashboard
+   - No external API needed - runs in browser
+
+4. **AI Translation** 🌍
+   - Translate responses to 20+ languages using TransformersJS
+   - Auto-detect and translate
+   - Side-by-side translation view
+   - Input translation (native language → English)
+   - Custom glossary for technical terms
+   - Completely offline after model download
+
+### Deprioritized Features
+
+- **SubChat/Multi-threading** - Archived due to ChatGPT API complexity
+  - See [archive/SUBCHAT_FEATURE_ARCHIVE.md](archive/SUBCHAT_FEATURE_ARCHIVE.md) for details
 
 ### Technology Stack
+
 - **Runtime**: Chrome Extension Manifest V3
 - **Language**: TypeScript 5.0+
 - **Build Tool**: Vite 5.x
-- **Framework**: React 18.x (or Vanilla JS + Web Components)
-- **State**: Redux Toolkit 2.x
-- **Styling**: Tailwind CSS 3.x
-- **Storage**: chrome.storage.local
+- **Styling**: Vanilla CSS (no framework overhead)
+- **Storage**: chrome.storage.local + chrome.storage.sync
+- **AI Models**: TransformersJS (Xenova models)
+  - Summarization: `Xenova/distilbart-cnn-6-6` (~200MB)
+  - Translation: `Xenova/nllb-200-distilled-600M` (~600MB)
+- **PDF Generation**: jsPDF
+- **Archive/ZIP**: JSZip
 - **Testing**: Vitest + Playwright
 
 ---
@@ -28,237 +59,339 @@
 ## Chrome Extension Best Practices (Manifest V3)
 
 ### Security Requirements
+
 1. **Content Security Policy**: Strict CSP enforcement, no eval() or inline scripts
 2. **Input Sanitization**: Always use DOMPurify for user/AI content before rendering
 3. **XSS Prevention**: Use textContent over innerHTML for unsanitized data
-4. **Token Security**: Store auth tokens only in chrome.storage.sync (Chrome encrypts)
+4. **Data Privacy**: All AI processing happens locally (no external APIs)
 5. **Minimal Permissions**: Request only necessary permissions in manifest
-6. **HTTPS Only**: All API calls must use HTTPS
+6. **HTTPS Only**: All network calls must use HTTPS
 
 ### Performance Standards
-- **Thread Creation**: < 300ms target, < 500ms critical
-- **Auto-save**: < 100ms, debounced to 2 seconds minimum
-- **Split-view Transition**: < 250ms with smooth animation
-- **Memory Usage**: < 50MB normal, < 100MB critical
-- **Bundle Size**: < 2MB total
-- **Lazy Loading**: Load threads on-demand, not all at once
-- **Virtual Scrolling**: For message lists > 50 messages
-- **LRU Cache**: Keep 10 most recent threads in memory
+
+| Operation | Target | Critical | Notes |
+|-----------|--------|----------|-------|
+| Highlight creation | <50ms | <100ms | DOM manipulation |
+| Note save | <100ms | <200ms | chrome.storage.local |
+| Export generation | <2s | <5s | For 100-message conversation |
+| Summarization | <3s | <10s | ~1000 words, first run slower |
+| Translation | <2s | <8s | ~500 words, first run slower |
+| Memory usage | <80MB | <150MB | Including loaded models |
+| Bundle size | <3MB | <5MB | Excluding AI models |
 
 ### Storage Strategy
-- **Primary Storage**: chrome.storage.local (unlimited quota)
-- **Sync Storage**: chrome.storage.sync for user preferences only
+
+- **chrome.storage.local** (unlimited): Notes, conversation data, export cache
+- **chrome.storage.sync** (100KB): User preferences, settings
+- **IndexedDB** (if needed): Large AI models cache
 - **Debounced Saves**: Batch writes every 2 seconds
 - **Quota Monitoring**: Warn at 80%, block at 95%
-- **Data Versioning**: Include version in storage schema for migrations
 
 ### Content Script Patterns
-- Inject at `document_start` for early API interception
-- Use MutationObserver for DOM changes (not polling)
+
+- Inject at `document_idle` for most features (no need for `document_start`)
+- Use MutationObserver for DOM changes (ChatGPT re-renders frequently)
 - Implement cleanup on page navigation
-- Minimize content script size (lazy load features)
+- Lazy load AI models (only when user triggers feature)
 - Use CSS containment for injected UI
 
 ---
 
 ## Architecture Patterns
 
-### Provider Abstraction
-Implement unified interface for ChatGPT and Gemini:
+### Feature-Based Organization
+
 ```typescript
-interface AIProvider {
-  name: 'chatgpt' | 'gemini';
+// Each feature is self-contained
+interface Feature {
+  name: string;
   initialize(): Promise<void>;
-  sendMessage(threadId: string, message: string): Promise<void>;
-  getConversationHistory(): Promise<Message[]>;
-  getAuthToken(): Promise<string>;
+  cleanup(): void;
+  isEnabled(): boolean;
+}
+
+class NotesFeature implements Feature {
+  name = 'notes';
+  async initialize() { /* Setup highlight manager, storage */ }
+  cleanup() { /* Remove listeners */ }
+  isEnabled() { /* Check user settings */ }
 }
 ```
 
-Use factory pattern for instantiation:
+### Data Models
+
+#### Notes
 ```typescript
-class ProviderFactory {
-  static detect(): 'chatgpt' | 'gemini';
-  static create(name: 'chatgpt' | 'gemini'): AIProvider;
+interface Note {
+  id: UUID;
+  conversationId: string;
+  messageId: string;
+  highlightedText: string;
+  noteContent: string;
+  startOffset: number;
+  endOffset: number;
+  color: 'yellow' | 'green' | 'blue' | 'pink';
+  tags: string[];
+  createdAt: number;
+  updatedAt: number;
 }
 ```
 
-### State Management (Redux Toolkit)
+#### Export
 ```typescript
-interface RootState {
-  threads: ThreadsState;    // Thread data and hierarchy
-  ui: UIState;              // UI state (sidebar, split-view)
-  settings: SettingsState;  // User preferences
+interface ConversationData {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  model: string;
+  messages: ExportMessage[];
+}
+
+interface ExportMessage {
+  id: string;
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+  timestamp: number;
+  isCode: boolean;
+  language?: string;
 }
 ```
 
 ### Error Handling
+
 - Wrap all async operations in try-catch
-- Implement retry logic with exponential backoff
 - Show user-friendly error messages with recovery actions
-- Log errors to background service worker for debugging
-- Handle network failures gracefully
+- Log errors to console for debugging
+- Handle model loading failures gracefully
+- Provide offline fallbacks
 
 ---
 
 ## Coding Standards
 
 ### TypeScript Requirements
+
 - **Strict mode**: Enabled in tsconfig.json
 - **No any**: Use `unknown` instead, then type-narrow
 - **Explicit return types**: For all public functions
 - **Interfaces**: For all data structures
 - **Readonly**: For immutable data
-- **Enums**: Prefer over string unions for fixed sets
 
 ### File Organization
+
 ```
 /src
-  /background/          # Service worker
-  /content/            # Content scripts
-    /chatgpt/          # ChatGPT-specific
-    /gemini/           # Gemini-specific
-  /core/               # Business logic
-    ThreadController.ts
-    ContextExtractor.ts
-  /ui/                 # UI components
-    UIManager.ts
-    SidebarPanel.ts
-  /storage/            # Persistence
+  /features/              # Feature modules
+    /notes/
+      NoteManager.ts
+      HighlightRenderer.ts
+      NoteModal.ts
+      storage.ts
+      types.ts
+    /export/
+      ExportManager.ts
+      ConversationExtractor.ts
+      exporters/
+        MarkdownExporter.ts
+        HTMLExporter.ts
+        PDFExporter.ts
+      types.ts
+    /summarization/
+      SummarizationService.ts
+      SummarizationCache.ts
+      types.ts
+    /translation/
+      TranslationService.ts
+      AutoTranslator.ts
+      types.ts
+  /content/               # Content scripts
+    chatgpt/
+      content.ts
+    shared/
+      styles.css
+  /background/            # Service worker
+    service-worker.ts
+  /popup/                 # Extension popup
+    popup.ts
+    popup.html
+  /storage/               # Storage utilities
     StorageManager.ts
-  /providers/          # Provider abstraction
-    Provider.ts
-    ChatGPTProvider.ts
-    GeminiProvider.ts
-  /store/              # Redux store
-  /utils/              # Utilities
-  /types/              # Type definitions
+  /utils/                 # Shared utilities
+    logger.ts
+    dom.ts
+  /types/                 # Shared types
+    index.ts
 ```
 
 ### Naming Conventions
-- **Classes**: PascalCase (ThreadController, StorageManager)
-- **Functions**: camelCase (createSubchat, saveThread)
-- **Constants**: UPPER_SNAKE_CASE (MAX_DEPTH, SAVE_DELAY)
-- **Private members**: prefix with _ (_cache, _saveQueue)
-- **Interfaces**: PascalCase (Thread, Message, Provider)
+
+- **Classes**: PascalCase (NoteManager, ExportManager)
+- **Functions**: camelCase (createNote, exportConversation)
+- **Constants**: UPPER_SNAKE_CASE (MAX_NOTE_LENGTH, DEFAULT_COLOR)
+- **Private members**: prefix with _ (_cache, _model)
+- **Interfaces**: PascalCase (Note, ExportOptions)
 
 ### Comments
+
 - JSDoc for all public APIs
 - Inline comments for complex logic only
-- TODO with assignee: `// TODO(@username): Description`
+- TODO with context: `// TODO: Add support for code blocks in notes`
 - FIXME for known issues that need addressing
 
 ---
 
-## Project-Specific Rules
+## Feature-Specific Guidelines
 
-### Thread Hierarchy
-- **Thread IDs**: Always use `crypto.randomUUID()`
-- **Maximum Depth**: Unlimited, but warn at 5+ levels
-- **Bidirectional References**: Store both parent and child IDs
-- **Promotion**: Update entire hierarchy when promoting sub-chat
+### Notes Feature
 
-### Context Extraction
-- Include conversation history up to highlight point
-- Summarize if context exceeds 2000 tokens
-- Add system message explaining sub-chat focus
-- Never redundantly re-explain previously covered topics
+**UI Principles:**
+- Highlights must be subtle (don't interfere with reading)
+- Use opacity/transparency for highlight colors
+- Popover appears on click, not hover
+- Sidebar should be collapsible
 
-### UI Consistency
-- **Identical UX**: Same on ChatGPT and Gemini
-- **Sidebar Width**: 350px (default), 300-400px responsive
-- **Split-view Ratio**: 55% parent / 45% sub-chat
-- **Animation Duration**: 250ms standard, 150ms fast, 400ms slow
-- **Color Palette**: Follow design system in docs
-- **Accessibility**: WCAG 2.1 Level AA compliance
+**Technical Constraints:**
+- Store character offsets, not DOM references
+- Re-apply highlights on MutationObserver events
+- Limit to 1000 notes per conversation (performance)
+- Index notes for fast search
 
-### Storage Patterns
-- **Auto-save**: Debounce to 2 seconds, batch writes
-- **Hierarchy**: Store in separate index for fast lookups
-- **Compression**: Consider for large threads (> 500 messages)
-- **Export**: Provide both JSON (data) and Markdown (readable)
+### Export Feature
 
-### Provider Detection
-```typescript
-const hostname = window.location.hostname;
-if (hostname.includes('chat.openai.com')) return 'chatgpt';
-if (hostname.includes('gemini.google.com')) return 'gemini';
-throw new Error('Unsupported platform');
-```
+**Format Priorities:**
+1. Markdown (most requested)
+2. PDF (for sharing)
+3. JSON (for developers)
+4. HTML (for embedding)
+
+**Quality Requirements:**
+- Syntax highlighting for code blocks
+- Preserve message order
+- Include metadata (date, model)
+- Handle images and attachments
+
+### Summarization Feature
+
+**Model Guidelines:**
+- Use `Xenova/distilbart-cnn-6-6` (best size/quality tradeoff)
+- Cache model in chrome.storage.local or IndexedDB
+- Show download progress on first use
+- Limit input to 1024 tokens (model constraint)
+- Split long texts into chunks
+
+**UX Requirements:**
+- Show loading indicator during summarization
+- Allow copying summary
+- Option to insert summary as note
+- Cache summaries (avoid re-processing)
+
+### Translation Feature
+
+**Model Guidelines:**
+- Use `Xenova/nllb-200-distilled-600M`
+- Support top 20 languages initially
+- Auto-detect source language when possible
+- Show model download progress (one-time ~600MB)
+
+**UX Requirements:**
+- Side-by-side view (original | translated)
+- One-click copy translated text
+- Remember user's preferred target language
+- Show translation in popover or modal
 
 ---
 
 ## Development Workflow
 
 ### Before Coding
-1. Review relevant documentation (THREAD_EXTENSION_DOCS/)
-2. Check existing patterns for similar functionality
-3. Verify minimal permissions in manifest
-4. Consider performance and security implications
+
+1. Check if feature requires new permissions
+2. Estimate model size for AI features
+3. Review existing storage patterns
+4. Consider performance implications
 
 ### During Coding
-1. Follow TypeScript strict mode (no errors)
-2. Implement error boundaries for all async operations
-3. Test on both ChatGPT and Gemini continuously
-4. Use console.log for debugging (remove before commit)
-5. Check for memory leaks (Chrome DevTools Memory profiler)
+
+1. Follow TypeScript strict mode
+2. Test with real ChatGPT conversations
+3. Use console.log for debugging (remove before commit)
+4. Check memory usage with Chrome DevTools
 
 ### After Coding
-1. Run ESLint and fix all warnings
-2. Run TypeScript type check (no errors)
-3. Write/update unit tests (target 80% coverage)
-4. Manual testing on both platforms
-5. Performance profiling for critical paths
-6. Update documentation if architecture changed
+
+1. Run TypeScript type check (no errors)
+2. Test all user flows manually
+3. Check bundle size (`npm run build`)
+4. Test on both chat.openai.com and chatgpt.com
+5. Update documentation if needed
 
 ---
 
 ## Testing Requirements
 
-### Unit Tests (Vitest)
-- **Coverage Goal**: 80%+
-- **Test Files**: Co-located with source (*.test.ts)
-- **Focus Areas**: Business logic, storage operations, context extraction
+### Manual Testing Checklist
 
-### E2E Tests (Playwright)
-- **Critical Flows**:
-  - Create sub-chat from highlight
-  - Expand to split-view
-  - Send message in sub-chat
-  - Promote sub-chat to parent
-  - Export thread hierarchy
-- **Both Platforms**: Test on ChatGPT and Gemini
+**Notes:**
+- [ ] Highlight text in user messages
+- [ ] Highlight text in assistant messages
+- [ ] Edit note
+- [ ] Delete note
+- [ ] Search notes
+- [ ] Export notes
 
-### Performance Tests
-- Thread creation < 300ms
-- Storage save < 100ms
-- Split-view transition < 250ms
-- Export (100 threads) < 1s
+**Export:**
+- [ ] Export to Markdown
+- [ ] Export to PDF
+- [ ] Export to JSON
+- [ ] Batch export (multiple conversations)
+- [ ] Verify syntax highlighting in code blocks
+
+**Summarization:**
+- [ ] Summarize short response (<500 words)
+- [ ] Summarize long response (>1000 words)
+- [ ] Extract key points
+- [ ] Cache works (second summarization is instant)
+
+**Translation:**
+- [ ] Translate to Spanish
+- [ ] Translate to Japanese (non-Latin script)
+- [ ] Side-by-side view works
+- [ ] Copy translated text
+- [ ] Auto-detect language
+
+### Performance Testing
+
+- Monitor memory usage (should stay under 150MB)
+- Test with 100+ note conversation
+- Test export with 500+ message conversation
+- Test model loading on slow connection
 
 ---
 
 ## Deployment Checklist
 
 ### Pre-Deployment
+
 - [ ] Version bump in manifest.json and package.json
-- [ ] All tests passing (unit + E2E)
-- [ ] Manual testing on both ChatGPT and Gemini
-- [ ] Performance profiling completed
-- [ ] Security audit (no XSS, proper CSP, sanitization)
-- [ ] Bundle size < 2MB
+- [ ] All manual tests passing
+- [ ] Bundle size < 5MB
 - [ ] No console.log in production code
+- [ ] Update CHANGELOG.md
 
 ### Build
+
 - [ ] Production build: `npm run build`
-- [ ] Verify no source maps in dist/
+- [ ] Verify AI models are excluded from bundle (loaded separately)
 - [ ] CSP verified in manifest.json
-- [ ] All dependencies production-ready
+- [ ] Test in Chrome (load unpacked extension)
 
 ### Submission
-- [ ] Create .zip package
+
+- [ ] Create .zip package (exclude node_modules, src/)
 - [ ] Screenshots prepared (1280x800, 640x400)
 - [ ] Store listing copy ready
-- [ ] Privacy policy updated
+- [ ] Privacy policy updated (mention local AI processing)
 - [ ] Submit to Chrome Web Store
 
 ---
@@ -268,84 +401,97 @@ throw new Error('Unsupported platform');
 1. ❌ Using eval() or Function() constructor (CSP violation)
 2. ❌ Using localStorage (use chrome.storage API)
 3. ❌ Polling DOM for changes (use MutationObserver)
-4. ❌ Blocking main thread (use Web Workers for heavy work)
-5. ❌ Ignoring storage quota limits
+4. ❌ Loading AI models on every page load (lazy load on demand)
+5. ❌ Not caching AI model outputs
 6. ❌ Using innerHTML with unsanitized content
-7. ❌ Not cleaning up event listeners on navigation
-8. ❌ Hardcoding selectors without fallbacks
-9. ❌ Not handling API version changes
-10. ❌ Forgetting to test on both platforms
+7. ❌ Not handling model download failures
+8. ❌ Hardcoding ChatGPT DOM selectors (they change!)
+9. ❌ Forgetting to test on chatgpt.com (not just chat.openai.com)
+10. ❌ Including AI models in extension bundle (too large)
+
+---
+
+## Performance Optimization Tips
+
+### AI Models
+- Lazy load models (only when user clicks feature)
+- Cache model outputs to avoid reprocessing
+- Show progress bar during model download
+- Use Web Workers for heavy processing (if needed)
+
+### DOM Manipulation
+- Batch DOM updates
+- Use DocumentFragment for multiple inserts
+- Debounce highlight re-rendering
+- Virtual scrolling for large note lists
+
+### Storage
+- Debounce saves (2 second delay)
+- Batch write operations
+- Use compression for large exports
+- Clear old cache periodically
+
+---
+
+## Dependencies
+
+```json
+{
+  "dependencies": {
+    "@xenova/transformers": "^2.10.0",
+    "jspdf": "^2.5.1",
+    "jszip": "^3.10.1",
+    "marked": "^11.1.0",
+    "dompurify": "^3.0.8"
+  },
+  "devDependencies": {
+    "typescript": "^5.3.3",
+    "vite": "^5.0.11",
+    "vite-plugin-web-extension": "^4.1.2",
+    "vitest": "^1.1.3"
+  }
+}
+```
 
 ---
 
 ## Documentation References
 
-Complete implementation details in project docs:
-- **Product Requirements**: [01_PRODUCT_REQUIREMENTS.md](THREAD_EXTENSION_DOCS/01_PRODUCT_REQUIREMENTS.md)
-- **Technical Architecture**: [02_TECHNICAL_ARCHITECTURE.md](THREAD_EXTENSION_DOCS/02_TECHNICAL_ARCHITECTURE.md)
-- **UI/UX Specifications**: [03_UI_UX_SPECIFICATIONS.md](THREAD_EXTENSION_DOCS/03_UI_UX_SPECIFICATIONS.md)
-- **Data Models**: [04_DATA_MODELS_STORAGE.md](THREAD_EXTENSION_DOCS/04_DATA_MODELS_STORAGE.md)
-- **API Integration**: [05_API_INTEGRATION_GUIDE.md](THREAD_EXTENSION_DOCS/05_API_INTEGRATION_GUIDE.md)
-- **Development Roadmap**: [06_DEVELOPMENT_ROADMAP.md](THREAD_EXTENSION_DOCS/06_DEVELOPMENT_ROADMAP.md)
-- **Monetization**: [07_MONETIZATION_STRATEGY.md](THREAD_EXTENSION_DOCS/07_MONETIZATION_STRATEGY.md)
-
----
-
-## Performance Benchmarks
-
-| Operation | Target | Critical | Notes |
-|-----------|--------|----------|-------|
-| Thread creation | <300ms | <500ms | In-memory only |
-| Storage save | <100ms | <200ms | Debounced 2s |
-| Message render | <16ms | <33ms | 60fps target |
-| Split-view transition | 250ms | 400ms | With animation |
-| Export (100 threads) | <1s | <2s | JSON or Markdown |
-| Memory usage | <50MB | <100MB | Total extension |
-
----
-
-## Accessibility Requirements (WCAG 2.1 Level AA)
-
-### Mandatory
-- Color contrast: 4.5:1 for text, 3:1 for UI elements
-- Keyboard navigation: All features accessible via keyboard
-- ARIA labels: On all interactive elements
-- Focus indicators: Visible and high contrast
-- Screen reader: Descriptive announcements for dynamic changes
-
-### Implementation
-```html
-<div
-  role="button"
-  tabindex="0"
-  aria-label="Sub-chat: Deep dive, 3 messages, 5 minutes ago"
-  aria-pressed="false"
->
-```
-
-### Media Queries
-```css
-@media (prefers-reduced-motion: reduce) {
-  * { animation-duration: 0.01ms !important; }
-}
-
-@media (prefers-contrast: high) {
-  .thread-card { border: 2px solid currentColor; }
-}
-```
+- **SubChat Archive**: [archive/SUBCHAT_FEATURE_ARCHIVE.md](archive/SUBCHAT_FEATURE_ARCHIVE.md)
+- **Fetch Interception**: [FETCH_INTERCEPTION_GUIDE.md](FETCH_INTERCEPTION_GUIDE.md) *(legacy, for reference)*
+- **Project Tracker**: [PROJECT_TRACKER.md](PROJECT_TRACKER.md)
+- **Setup Guide**: [SETUP_GUIDE.md](SETUP_GUIDE.md)
 
 ---
 
 ## When in Doubt
 
 1. **Security**: If unsure, sanitize input and avoid innerHTML
-2. **Performance**: If unsure, lazy load and debounce
+2. **Performance**: If unsure, lazy load and cache
 3. **UX**: If unsure, follow ChatGPT's existing patterns
-4. **Storage**: If unsure, use chrome.storage.local (not localStorage)
-5. **Manifest**: If unsure, request minimal permissions
-6. **Testing**: If unsure, test on both ChatGPT and Gemini
-7. **Documentation**: If unsure, refer to THREAD_EXTENSION_DOCS/
+4. **Storage**: If unsure, use chrome.storage.local
+5. **AI Models**: If unsure, show download progress and cache aggressively
+6. **Testing**: If unsure, test on both chat.openai.com and chatgpt.com
 
 ---
 
-This document ensures Claude Code applies Chrome extension best practices and ThreadFlow-specific requirements consistently throughout development.
+## Privacy & Security Notes
+
+**User Data:**
+- All notes stored locally (chrome.storage.local)
+- No data sent to external servers
+- AI models run entirely in browser (TransformersJS)
+- Exports contain only user's own conversations
+
+**Model Downloads:**
+- Models downloaded from Hugging Face CDN (one-time)
+- Cached locally after first download
+- User can delete models to free space
+- Total model size: ~800MB (summarization + translation)
+
+---
+
+This document ensures consistent development practices for SuperChat's feature set.
+
+**Last Updated:** October 19, 2025
+**Version:** 2.0 (Post-SubChat Pivot)

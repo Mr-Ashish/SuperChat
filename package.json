@@ -1,7 +1,8 @@
 {
   "name": "superchat",
+  "description": "Chrome extension to enhance ChatGPT with notes, export, AI summarization & translation",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite build --watch --mode development --verbose",

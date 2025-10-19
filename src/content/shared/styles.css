@@ -81,3 +81,48 @@
 .threadflow-tooltip.visible {
   opacity: 1;
 }
+
+/* Thread item with delete button */
+.threadflow-thread-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  position: relative;
+}
+
+.threadflow-thread-content {
+  flex: 1;
+  min-width: 0; /* Allow text truncation */
+  cursor: pointer;
+}
+
+.threadflow-thread-delete {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  border: none;
+  background: transparent;
+  color: #999;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s ease;
+  opacity: 0;
+}
+
+.threadflow-thread-item:hover .threadflow-thread-delete {
+  opacity: 1;
+}
+
+.threadflow-thread-delete:hover {
+  background-color: #fee;
+  color: #e11d48;
+}
+
+.threadflow-thread-delete:active {
+  transform: scale(0.9);
+}

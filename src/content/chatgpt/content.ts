@@ -4,6 +4,12 @@
  * Now with ThreadFlow multi-threaded conversation support!
  */
 
+// FIRST LINE - TEST IF SCRIPT LOADS
+console.log('🚀 THREADFLOW CONTENT SCRIPT LOADED - TOP OF FILE');
+
+// Note: Auth listener is set up in load-interceptor.ts (runs at document_start)
+// This ensures we don't miss the interceptor-ready event
+
 import { TextSelector } from '@content/shared/text-selector';
 import { logger } from '@utils/logger';
 import { ContentScript } from '../ContentScript';

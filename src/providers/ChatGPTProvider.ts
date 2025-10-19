@@ -3,7 +3,7 @@
  *
  * Handles:
  * 1. ChatGPT authentication detection
- * 2. Message sending via ChatGPT UI
+ * 2. Message sending via ChatGPT API (fetch interception)
  * 3. Conversation history extraction
  * 4. ChatGPT-specific DOM selectors
  */
@@ -21,6 +21,8 @@ import {
   ProviderErrorType,
 } from '../types';
 import { BaseProvider } from './BaseProvider';
+import { authManager } from '@content/chatgpt/api/auth';
+import { conversationAPI } from '@content/chatgpt/api/conversation';
 
 /**
  * ChatGPT DOM selectors
@@ -238,28 +240,69 @@ export class ChatGPTProvider extends BaseProvider {
   }
 
   /**
-   * Send message to ChatGPT
+   * Send message to ChatGPT via API (using fetch interception)
    *
-   * TODO: Inject message into textarea and trigger send
+   * Uses the conversationAPI to send messages and receive streaming responses
    */
   async sendMessage(options: SendMessageOptions): Promise<SendMessageResult> {
     this.assertInitialized();
 
-    this.log(`sendMessage() - Stub implementation. Message: ${options.content.substring(0, 50)}...`);
+    this.log(`Sending message via ChatGPT API: ${options.content.substring(0, 50)}...`);
 
-    // Stub implementation
-    // In future:
-    // 1. Find textarea
-    // 2. Set value to options.content
-    // 3. Trigger input events (React needs this)
-    // 4. Click send button
-    // 5. Wait for response
-    // 6. Extract response from DOM
+    try {
+      // Check if auth manager has a valid token
+      if (!authManager.hasValidToken()) {
+        // Wait for auth manager to be ready (token from interceptor)
+        this.log('Waiting for auth token from interceptor...');
+        await authManager.waitUntilReady();
+      }
 
-    throw new ProviderError(
-      ProviderErrorType.SEND_MESSAGE_FAILED,
-      'sendMessage() not yet implemented'
-    );
+      // Track streaming progress
+      let streamedContent = '';
+
+      // Send message via API
+      const response = await conversationAPI.sendMessage({
+        message: options.content,
+        // Note: We don't have conversationId in SendMessageOptions currently
+        // This is fine for now - new conversations will be created
+        parentMessageId: options.parentMessageId,
+        onStream: (chunk) => {
+          streamedContent = chunk;
+          this.log(`Streaming... ${chunk.length} characters`);
+          // Trigger progress callback if provided
+          if (options.onProgress) {
+            options.onProgress(chunk);
+          }
+        },
+        onComplete: () => {
+          this.log('Message completed successfully');
+        },
+        onError: (error) => {
+          this.log('Message error', 'error');
+          console.error('[ChatGPTProvider] Message error:', error);
+        },
+      });
+
+      // Extract content
+      const content = response.content.parts[0] || '';
+
+      this.log('Message sent successfully');
+
+      return {
+        messageId: response.id,
+        content,
+        model: response.metadata?.model_slug,
+      };
+
+    } catch (error) {
+      this.log('Failed to send message', 'error');
+
+      throw new ProviderError(
+        ProviderErrorType.SEND_MESSAGE_FAILED,
+        `Failed to send message: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        error instanceof Error ? error : undefined
+      );
+    }
   }
 
   /**
